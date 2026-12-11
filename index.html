@@ -281,8 +281,13 @@
   function populateVoiceList() {
     if (!("speechSynthesis" in window)) return;
     var allVoices = window.speechSynthesis.getVoices();
-    var zhVoices = allVoices.filter(function (v) { return v.lang && (v.lang.indexOf("zh") >= 0 || v.lang.indexOf("cmn") >= 0); });
+    var zhVoices = allVoices.filter(function (v) {
+      var isZh = v.lang && (v.lang.indexOf("zh") >= 0 || v.lang.indexOf("cmn") >= 0);
+      var isPersonal = v.name && /personal/i.test(v.name);
+      return isZh || isPersonal;
+    });
     if (!zhVoices.length) return;
+    try { window._allVoiceNames = allVoices.map(function (v) { return v.name + " (" + v.lang + ")"; }); } catch (e) {}
     sysVoices = zhVoices;
     var select = $("voiceSelect");
     var savedVoice = localStorage.getItem("tts_voice");
@@ -290,7 +295,8 @@
     var html = '<option value="cloud_yunjian">☁️ 雲端 MP3・多角色聲動（Google 優先，Edge 備援）</option>' +
       '<option value="cloud_yunyang">☁️ 代理線路・多角色聲動（備援）</option>';
     zhVoices.forEach(function (v, idx) {
-      html += '<option value="sys_' + idx + '">📱 本機：' + escHtml(v.name) + ' (' + escHtml(v.lang) + ')</option>';
+      var isPersonal = v.name && /personal/i.test(v.name);
+      html += '<option value="sys_' + idx + '">' + (isPersonal ? '⭐ 個人聲音：' : '📱 本機：') + escHtml(v.name) + ' (' + escHtml(v.lang) + ')</option>';
     });
     select.innerHTML = html;
     /* 不同方法：之前切到本機後，localStorage 會記住 sys_ 語音，以後每次打開
