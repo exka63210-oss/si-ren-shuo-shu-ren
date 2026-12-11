@@ -111,6 +111,7 @@
       <option value="cloud_yunjian">☁️ 微軟官方直連・多角色聲動（雲健・雲野・曉曉）</option>
       <option value="cloud_yunyang">☁️ 代理線路・多角色聲動（備援）</option>
     </select>
+    <button class="btn small" type="button" onclick="checkMyVoice()" style="white-space:nowrap;">🔍 檢查我的聲音</button>
     <div class="rate-wrap">
       <span>整體語速</span>
       <input type="range" id="rateRange" min="0.8" max="1.4" step="0.05" value="1.00" oninput="updateLabels()" onchange="savePrefs()">
@@ -277,13 +278,23 @@
   function escHtml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   function escXml(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;"); }
 
+  function checkMyVoice() {
+    var vs = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+    var names = vs.map(function (v) { return v.name + " (" + v.lang + ")"; });
+    var personal = vs.filter(function (v) { return /personal|威豪|Wei.?Hao/i.test(v.name); });
+    if (personal.length) {
+      updateStatus("✅ 找到你的個人聲音：" + personal.map(function (v) { return v.name; }).join("、") + "，請在語音選單選「⭐ 個人聲音」再按播放。");
+    } else {
+      updateStatus("本機共找到 " + vs.length + " 個聲音：" + (names.join("、") || "無") + "。沒有個人聲音，代表 Safari 網頁拿不到你在輔助功能錄的聲音，請改用本機婷婷。");
+    }
+  }
   /* ---------- 語音清單 ---------- */
   function populateVoiceList() {
     if (!("speechSynthesis" in window)) return;
     var allVoices = window.speechSynthesis.getVoices();
     var zhVoices = allVoices.filter(function (v) {
       var isZh = v.lang && (v.lang.indexOf("zh") >= 0 || v.lang.indexOf("cmn") >= 0);
-      var isPersonal = v.name && /personal/i.test(v.name);
+      var isPersonal = v.name && (/personal/i.test(v.name) || /威豪|Wei.?Hao/i.test(v.name));
       return isZh || isPersonal;
     });
     if (!zhVoices.length) return;
@@ -295,7 +306,7 @@
     var html = '<option value="cloud_yunjian">☁️ 雲端 MP3・多角色聲動（Google 優先，Edge 備援）</option>' +
       '<option value="cloud_yunyang">☁️ 代理線路・多角色聲動（備援）</option>';
     zhVoices.forEach(function (v, idx) {
-      var isPersonal = v.name && /personal/i.test(v.name);
+      var isPersonal = v.name && (/personal/i.test(v.name) || /威豪|Wei.?Hao/i.test(v.name));
       html += '<option value="sys_' + idx + '">' + (isPersonal ? '⭐ 個人聲音：' : '📱 本機：') + escHtml(v.name) + ' (' + escHtml(v.lang) + ')</option>';
     });
     select.innerHTML = html;
