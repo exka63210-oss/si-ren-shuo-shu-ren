@@ -264,9 +264,12 @@
   var WINDOW_SIZE = 25;
   var DB_NAME = "AudiobookShelfDB_V1", STORE_NAME = "books";
 
+  /* 舊的兩個第三方 GET 代理已實測死亡（travisvn 回 404、deno 無回應），
+     每句先撞死線路等逾時，iOS 的點擊授權就過期，落到本機也沒聲音。
+     改用 Google 翻譯 TTS 當 GET 備援：實測回 200 MP3，單一中文聲線、沒有
+     雲健／雲野／曉曉分角色，但至少有聲音、不會靜默；Edge 直連正常時仍優先用 Edge。 */
   var CLOUD_ENDPOINTS = [
-    function (text, voice, ratePct, pitchHz) { return "https://tts.travisvn.com/api/tts?text=" + encodeURIComponent(text) + "&voice=" + voice + "&rate=" + encodeURIComponent(ratePct) + "&pitch=" + encodeURIComponent(pitchHz); },
-    function (text, voice, ratePct, pitchHz) { return "https://edge-tts.deno.dev/api/tts?text=" + encodeURIComponent(text) + "&voice=" + voice + "&rate=" + encodeURIComponent(ratePct) + "&pitch=" + encodeURIComponent(pitchHz); }
+    function (text, voice, ratePct, pitchHz) { return "https://translate.google.com/translate_tts?ie=UTF-8&tl=zh-CN&client=tw-ob&q=" + encodeURIComponent(text); }
   ];
 
   function $(id) { return document.getElementById(id); }
@@ -568,7 +571,7 @@
         try { ws = new WebSocket(url); } catch (e) { reject(e); return; }
         ws.binaryType = "arraybuffer";
         var chunks = [], settled = false;
-        var timer = setTimeout(function () { if (!settled) { settled = true; try { ws.close(); } catch (e) {} reject(new Error("edge-timeout")); } }, 6000);
+        var timer = setTimeout(function () { if (!settled) { settled = true; try { ws.close(); } catch (e) {} window.lastEdgeError = "edge-timeout（6秒無回應）"; reject(new Error("edge-timeout")); } }, 4000);
         function fail(err) { if (!settled) { settled = true; clearTimeout(timer); try { ws.close(); } catch (e) {} reject(err); } }
         ws.onopen = function () {
           var ts = new Date().toString();
@@ -603,8 +606,8 @@
             if (header.indexOf("Path:audio") >= 0) chunks.push(ev.data.slice(2 + hLen));
           }
         };
-        ws.onerror = function () { fail(new Error("edge-ws-error")); };
-        ws.onclose = function () { if (!settled) fail(new Error("edge-ws-closed")); };
+        ws.onerror = function () { window.lastEdgeError = "edge-ws-error（連不上 Edge）"; fail(new Error("edge-ws-error")); };
+        ws.onclose = function () { if (!settled) { window.lastEdgeError = "edge-ws-closed（Edge 斷線）"; fail(new Error("edge-ws-closed")); } };
       });
     });
   }
@@ -624,7 +627,10 @@
   }
   function cloudLocalFallback(text, emo, token, onFinish) {
     cloudBroken = true;
-    updateStatus("雲端線路無回應，已自動切換本機語音繼續朗讀（音色與雲端不同；恢復網路後按⏸再▶可重試雲端）");
+    var reason = window.lastEdgeError || "雲端無回應";
+    updateStatus("雲端線路無回應（" + reason + "），已自動切換本機語音繼續朗讀（音色與雲端不同；恢復網路後按⏸再▶可重試雲端）");
+    try { primeAudio(); } catch (e) {}
+    if ("speechSynthesis" in window) { try { window.speechSynthesis.resume(); } catch (e) {} }
     speakWithSysVoice(text, emo, token, onFinish);
   }
 
@@ -708,9 +714,16 @@
     if (!utter.lang) utter.lang = "zh-CN"; // 沒抓到中文語音包時也要指定中文，否則部分裝置會直接靜音跳過中文
     utter.rate = emo.rate;
     utter.pitch = emo.pitch;
-    utter.onend = function () { if (token !== playToken) return; errorStreak = 0; if (onFinish) onFinish(); };
+    var sysDone = false;
+    var sysWatchdog = setTimeout(function () {
+      /* 本機語音在 iOS 上有時 onend/onerror 都不回，整句卡住靜默。
+         超過預估時間就強制跳下一句，不要一直沒聲音。 */
+      if (!sysDone && token === playToken) { sysDone = true; if (onFinish) onFinish(); }
+    }, Math.min(20000, Math.max(4000, text.length * 350)));
+    utter.onend = function () { if (sysDone || token !== playToken) return; sysDone = true; clearTimeout(sysWatchdog); errorStreak = 0; if (onFinish) onFinish(); };
     utter.onerror = function () {
-      if (token !== playToken) return;
+      if (sysDone || token !== playToken) return;
+      sysDone = true; clearTimeout(sysWatchdog);
       errorStreak++;
       if (errorStreak >= 3) { stopAll(); updateStatus("語音異常已自動停止"); return; }
       if (onFinish) setTimeout(onFinish, 300);
