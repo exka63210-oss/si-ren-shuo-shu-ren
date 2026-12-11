@@ -321,7 +321,7 @@
      使用者在角色設定調的 pitch/rate 存 localStorage cast_profiles_v1，全書沿用同一組值。 */
   var CAST_DEFAULTS = {
     narrator: { voice: "zh-CN-YunjianNeural", style: "narration-relaxed", pitchHz: -6, rateMul: 0.90, label: "旁白 · 成熟大叔", short: "旁白", sample: "再說一遍，劫獄風波，終於出獄了。這一切，才剛剛開始。" },
-    male: { voice: "zh-CN-YunyeNeural", style: "chat", pitchHz: 3, rateMul: 1.02, label: "阿弟 · 年輕男聲", short: "阿弟", sample: "我說，床要塌了。你說什麼，再說一遍？" },
+    male: { voice: "zh-CN-YunyeNeural", style: "calm", pitchHz: 3, rateMul: 1.02, label: "阿弟 · 年輕男聲", short: "阿弟", sample: "我說，床要塌了。你說什麼，再說一遍？" },
     female: { voice: "zh-CN-XiaoxiaoNeural", style: "chat", pitchHz: 2, rateMul: 0.96, label: "顧渺 · 溫柔女聲", short: "顧渺", sample: "阿弟，你說什麼？這是幾，你看清楚了。" }
   };
   var CAST = JSON.parse(JSON.stringify(CAST_DEFAULTS));
@@ -444,7 +444,7 @@
       else if (/[？?]/.test(text)) { style = "chat"; styleDegree = "1.5"; rateMul = 1.06; pitchDelta = 4; pauseMs = 340; emoName = "疑問"; }
       else if (/[！!]/.test(text)) { style = "cheerful"; styleDegree = "1.8"; rateMul = 1.12; pitchDelta = 5; pauseMs = 200; emoName = "驚嘆"; }
       else if (/……|\.\.\./.test(text)) { style = "calm"; styleDegree = "1.5"; rateMul = 0.88; pitchDelta = -4; pauseMs = 500; emoName = "停頓"; }
-      else if (seg && seg.isDialogue) { style = "chat"; rateMul = 1.05; pitchDelta = 2; emoName = "對話"; }
+      else if (seg && seg.isDialogue) { style = role === "male" ? "calm" : "chat"; rateMul = 1.05; pitchDelta = 2; emoName = "對話"; }
       else {
         /* 沒有情緒關鍵字的普通旁白也要有起伏，否則第一章這種描寫句句都一樣。
            用句長和句尾標點做小幅輪換，聲線不變，只是每句快慢高低不完全相同。 */
@@ -486,14 +486,26 @@
   function azureEnabled() {
     return $("azureEnable").checked && $("azureKey").value.trim().length > 0 && !azureFailed && typeof SpeechSDK !== "undefined";
   }
+  /* 每把聲音支援的風格不一樣：雲野 Yunye 不支援 chat / narration-relaxed，
+     送了不支援的風格，Edge/Azure 會整句拒絕，掉到本機語音就變機械式。
+     不支援時就不要包 express-as，只送 prosody，至少雲端聲音還在。 */
+  var SUPPORTED_STYLES = {
+    "zh-CN-YunjianNeural": ["narration-relaxed", "chat", "sad", "angry", "cheerful", "fearful", "calm", "serious", "affectionate", "depressed", "disgruntled", "embarrassed"],
+    "zh-CN-YunyeNeural": ["angry", "calm", "cheerful", "fearful", "sad", "serious", "disgruntled", "embarrassed"],
+    "zh-CN-XiaoxiaoNeural": ["chat", "sad", "angry", "cheerful", "fearful", "calm", "affectionate", "depressed", "disgruntled", "embarrassed", "serious"]
+  };
+  function supportedStyle(voiceName, style) {
+    var list = SUPPORTED_STYLES[voiceName] || [];
+    return list.indexOf(style) >= 0 ? style : null;
+  }
   function buildSSML(text, emo, voiceName) {
     var ratePct = (emo.rate >= 1 ? "+" : "") + Math.round((emo.rate - 1) * 100) + "%";
     var pitchStr = (emo.pitchHz >= 0 ? "+" : "") + emo.pitchHz + "Hz";
+    var st = supportedStyle(voiceName, emo.style);
+    var inner = '<prosody rate="' + ratePct + '" pitch="' + pitchStr + '">' + escXml(text) + '</prosody>';
+    if (st) inner = '<mstts:express-as style="' + st + '" styledegree="' + (emo.styleDegree || "1.2") + '">' + inner + '</mstts:express-as>';
     return '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="zh-CN">' +
-      '<voice name="' + voiceName + '">' +
-      '<mstts:express-as style="' + emo.style + '" styledegree="' + (emo.styleDegree || "1.2") + '">' +
-      '<prosody rate="' + ratePct + '" pitch="' + pitchStr + '">' + escXml(text) + '</prosody>' +
-      '</mstts:express-as></voice></speak>';
+      '<voice name="' + voiceName + '">' + inner + '</voice></speak>';
   }
   function speakWithAzure(text, emo, voiceName, token, onFinish) {
     try {
@@ -565,9 +577,10 @@
               '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
             var ratePct = (emo.rate >= 1 ? "+" : "") + Math.round((emo.rate - 1) * 100) + "%";
             var pitchStr = (emo.pitchHz >= 0 ? "+" : "") + emo.pitchHz + "Hz";
-            var ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xmlns:mstts='http://www.w3.org/2001/mstts' xml:lang='zh-CN'><voice name='" + voiceName + "'>" +
-              "<mstts:express-as style='" + (emo.style || "narration-relaxed") + "' styledegree='" + (emo.styleDegree || "1.2") + "'>" +
-              "<prosody rate='" + ratePct + "' pitch='" + pitchStr + "'>" + escXml(text) + "</prosody></mstts:express-as></voice></speak>";
+            var edgeSt = supportedStyle(voiceName, emo.style || "narration-relaxed");
+            var edgeInner = "<prosody rate='" + ratePct + "' pitch='" + pitchStr + "'>" + escXml(text) + "</prosody>";
+            if (edgeSt) edgeInner = "<mstts:express-as style='" + edgeSt + "' styledegree='" + (emo.styleDegree || "1.2") + "'>" + edgeInner + "</mstts:express-as>";
+            var ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xmlns:mstts='http://www.w3.org/2001/mstts' xml:lang='zh-CN'><voice name='" + voiceName + "'>" + edgeInner + "</voice></speak>";
             ws.send("X-RequestId:" + reqId + "\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:" + ts + "\r\nPath:ssml\r\n\r\n" + ssml);
           } catch (e) { fail(e); }
         };
