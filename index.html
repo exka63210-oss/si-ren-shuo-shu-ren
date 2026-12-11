@@ -292,7 +292,13 @@
       html += '<option value="sys_' + idx + '">📱 本機：' + escHtml(v.name) + ' (' + escHtml(v.lang) + ')</option>';
     });
     select.innerHTML = html;
-    if (savedVoice && Array.prototype.some.call(select.options, function (o) { return o.value === savedVoice; })) {
+    /* 不同方法：之前切到本機後，localStorage 會記住 sys_ 語音，以後每次打開
+       都還是本機機械音，雲端修再多次也聽不到。這次強制清掉已存的本機選擇，
+       預設回到微軟官方直連；想用本機要當次手動再切。 */
+    if (savedVoice && savedVoice.indexOf("sys_") === 0) {
+      try { localStorage.removeItem("tts_voice"); } catch (e) {}
+      select.value = "cloud_yunjian";
+    } else if (savedVoice && Array.prototype.some.call(select.options, function (o) { return o.value === savedVoice; })) {
       select.value = savedVoice;
     } else if (cur && Array.prototype.some.call(select.options, function (o) { return o.value === cur; })) {
       select.value = cur;
@@ -427,7 +433,7 @@
     var globalRate = parseFloat($("rateRange").value) || 1.0;
     var baseRate = Math.min(1.9, Math.max(0.55, globalRate * prof.rateMul));
     var basePitchHz = prof.pitchHz;
-    var sysPitchBase = role === "female" ? 1.24 : (role === "male" ? 1.02 : 0.86);
+    var sysPitchBase = role === "female" ? 1.05 : (role === "male" ? 1.0 : 0.95);
     var pauseMs = role === "narrator" ? 280 : 240;
     /* 正式朗讀要有抑揚頓挫：聲線（voice）全書固定不換人，但每句的情緒風格
        style + 小幅 pitch/rate 變化要跟著句子走，否則旁白句句同一個調就是平的。
