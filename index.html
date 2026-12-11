@@ -299,16 +299,14 @@
       html += '<option value="sys_' + idx + '">' + (isPersonal ? '⭐ 個人聲音：' : '📱 本機：') + escHtml(v.name) + ' (' + escHtml(v.lang) + ')</option>';
     });
     select.innerHTML = html;
-    /* 不同方法：之前切到本機後，localStorage 會記住 sys_ 語音，以後每次打開
-       都還是本機機械音，雲端修再多次也聽不到。這次強制清掉已存的本機選擇，
-       預設回到微軟官方直連；想用本機要當次手動再切。 */
-    if (savedVoice && savedVoice.indexOf("sys_") === 0) {
-      try { localStorage.removeItem("tts_voice"); } catch (e) {}
-      select.value = "cloud_yunjian";
-    } else if (savedVoice && Array.prototype.some.call(select.options, function (o) { return o.value === savedVoice; })) {
+    /* 使用者已確認：本機婷婷試聽有聲音，雲端 Edge/Google 在這台手機上都連不上。
+       所以預設改成本機直唸，不再先等雲端；想用雲端要手動再切。 */
+    if (savedVoice && Array.prototype.some.call(select.options, function (o) { return o.value === savedVoice; })) {
       select.value = savedVoice;
-    } else if (cur && Array.prototype.some.call(select.options, function (o) { return o.value === cur; })) {
-      select.value = cur;
+    } else {
+      var tingIdx = -1;
+      zhVoices.forEach(function (v, idx) { if (tingIdx < 0 && /Ting|婷婷/i.test(v.name)) tingIdx = idx; });
+      if (tingIdx >= 0) { select.value = "sys_" + tingIdx; try { localStorage.setItem("tts_voice", select.value); } catch (e) {} }
     }
   }
   populateVoiceList();
