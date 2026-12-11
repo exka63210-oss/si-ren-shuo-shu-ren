@@ -269,7 +269,8 @@
      改用 Google 翻譯 TTS 當 GET 備援：實測回 200 MP3，單一中文聲線、沒有
      雲健／雲野／曉曉分角色，但至少有聲音、不會靜默；Edge 直連正常時仍優先用 Edge。 */
   var CLOUD_ENDPOINTS = [
-    function (text, voice, ratePct, pitchHz) { return "https://translate.google.com/translate_tts?ie=UTF-8&tl=zh-CN&client=tw-ob&q=" + encodeURIComponent(text); }
+    function (text, voice, ratePct, pitchHz) { return "https://translate.google.com/translate_tts?ie=UTF-8&tl=zh-CN&client=tw-ob&q=" + encodeURIComponent(text); },
+    function (text, voice, ratePct, pitchHz) { return "https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=zh-CN&client=tw-ob&q=" + encodeURIComponent(text); }
   ];
 
   function $(id) { return document.getElementById(id); }
@@ -286,7 +287,7 @@
     var select = $("voiceSelect");
     var savedVoice = localStorage.getItem("tts_voice");
     var cur = select.value;
-    var html = '<option value="cloud_yunjian">☁️ 微軟官方直連・多角色聲動（雲健・雲野・曉曉）</option>' +
+    var html = '<option value="cloud_yunjian">☁️ 雲端 MP3・多角色聲動（Google 優先，Edge 備援）</option>' +
       '<option value="cloud_yunyang">☁️ 代理線路・多角色聲動（備援）</option>';
     zhVoices.forEach(function (v, idx) {
       html += '<option value="sys_' + idx + '">📱 本機：' + escHtml(v.name) + ' (' + escHtml(v.lang) + ')</option>';
@@ -650,11 +651,11 @@
     var viaWs = function (afterWs) {
       speakWithEdgeWS(text, emo, voiceName, token, onFinish, afterWs);
     };
-    if ($("voiceSelect").value === "cloud_yunyang") {
-      viaGet(function () { viaWs(function () { cloudLocalFallback(text, emo, token, onFinish); }); });
-    } else {
-      viaWs(function () { viaGet(function () { cloudLocalFallback(text, emo, token, onFinish); }); });
-    }
+    /* 不同方法：Edge WebSocket 在這台 iPhone 上直接連不上（edge-ws-error），
+       每句先等 Edge 失敗再等 Google，iOS 授權過期、落到本機也沒聲音。
+       改成 Google MP3 優先：跟試音錄音一樣走 <audio> 播放，Safari 一定能播，
+       不用 WebSocket、不用本機語音合成。Edge 只當備援。 */
+    viaGet(function () { viaWs(function () { cloudLocalFallback(text, emo, token, onFinish); }); });
   }
   function tryCloudEndpoints(epIdx, text, voiceName, ratePct, pitchHz, emo, token, onFinish, onExhausted) {
     if (token !== playToken) return;
@@ -670,7 +671,8 @@
         audio.pause();
         tryCloudEndpoints(epIdx + 1, text, voiceName, ratePct, pitchHz, emo, token, onFinish, onExhausted);
       }
-    }, 3000);
+    }, 8000);
+    try { audio.playbackRate = Math.min(1.5, Math.max(0.7, emo.rate || 1)); } catch (e) {}
     audio.src = url;
     audio.onplaying = function () { clearTimeout(timer); };
     audio.onended = function () {
